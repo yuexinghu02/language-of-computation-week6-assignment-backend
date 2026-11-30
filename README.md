@@ -1,8 +1,10 @@
-# Week 6 Assignment: Books API
+# Week 6 Assignment: Library API
 
-This is my Module 6 assignment for MSAI-5523: the backend for our team's books app.
+This is my Module 6 assignment for MSAI-5523: the backend for our team's small library application.
 
-It's a REST API for the 10,014 books I cleaned in weeks 3 and 4, written in Python with FastAPI. The data lives in PostgreSQL, which runs in Docker through `docker-compose.yml`.
+It's a REST API for **books**, **members** and **loans**, written in Python with FastAPI. The books are the 10,014 I cleaned in weeks 3 and 4. The data lives in PostgreSQL, which runs in Docker through `docker-compose.yml`.
+
+The assignment came with no member data, so the database starts with 8 **clearly fake sample members**, "Sample Member 1" to "Sample Member 8" with `@example.com` email addresses. It also has 11 sample loans: some returned, some out and some overdue. They're there so the frontend has something to show, and they can be changed or deleted like any other data.
 
 **Frontend teammates:** open this folder in Claude Code and ask it to "run the backend on localhost by following README.md". The next section is written for Claude, but you can follow it yourself too.
 
@@ -16,7 +18,7 @@ You're setting this backend up on a frontend developer's Mac or Windows computer
 
 - Run every command from this folder (the one with `docker-compose.yml`).
 - **Ask the user before installing anything** (Docker Desktop, Python, Homebrew) or changing system settings. Installing Docker Desktop means accepting Docker's license, and on Windows it needs administrator rights and a restart. The user has to do those parts themselves; give them the exact commands.
-- Never run `docker compose down -v` or `python -m scripts.seed --reset` without asking. Both delete the books in the database, including any the user added.
+- Never run `docker compose down -v` or `python -m scripts.seed --reset` without asking. Both delete the books, members and loans in the database, including any the user added.
 - Don't commit `.env`. Git already ignores it.
 - Start the API as a background process so it keeps running while you and the user carry on.
 
@@ -109,13 +111,15 @@ To check it worked, run `PY -c "import fastapi, sqlalchemy, pg8000; print('ok')"
 
 Then run the check again.
 
-### Step 5: Load the books
+### Step 5: Load the books and sample data
 
 ```
 PY -m scripts.seed
 ```
 
-This creates the `books` table and prints `Loaded 10014 books.` If it prints `The books table already has rows`, the books are already loaded and you can carry on.
+This creates the `books`, `members` and `loans` tables. It prints `Loaded 10014 books.` and `Added 8 sample members and 11 sample loans.`
+
+It only adds what's missing, so it's safe to run again. If it prints `Books are already loaded.` or `no sample members or loans were added`, that data is already there and you can carry on. To load the books without the sample members and loans, add `--no-samples`.
 
 If it fails with `Connection refused`, PostgreSQL isn't running (go back to Step 3), or `.env` has a different `POSTGRES_PORT` from the one the container was started with. In that case, run `docker compose up -d --wait` again.
 
@@ -136,9 +140,10 @@ Use `curl.exe` instead of `curl` in Windows PowerShell:
 ```
 curl -s http://localhost:8000/health
 curl -s "http://localhost:8000/books?limit=1"
+curl -s "http://localhost:8000/loans?status=overdue&limit=1"
 ```
 
-The first command should print `{"status":"ok","database":"ok"}`. The second should print JSON that starts with `{"total":10014,`.
+The first command should print `{"status":"ok","database":"ok"}`. The second should print JSON that starts with `{"total":10014,`. The third should start with `{"total":3,`. Sample loans are dated from the day the seed ran, so this number can grow as more of them pass their due date.
 
 ### Step 8: Tell the user
 
@@ -156,26 +161,48 @@ Two less common cases:
 ### Stopping, restarting and updating
 
 - **Stop the API:** stop the background process. If you lost track of it, find the process listening on port 8000: `lsof -nP -iTCP:8000 -sTCP:LISTEN` on a Mac, or `Get-NetTCPConnection -LocalPort 8000 -State Listen` in PowerShell. Then stop it.
-- **Stop PostgreSQL:** `docker compose stop`. The books are kept.
+- **Stop PostgreSQL:** `docker compose stop`. The data is kept.
 - **Start everything again later:** make sure Docker Desktop is running, then `docker compose up -d --wait`, then Step 6. You don't need to repeat Steps 4 and 5.
-- **After `git pull`:** run `PY -m pip install -r requirements.txt` again, then restart the API. The API creates missing tables but doesn't change existing ones. If an update changes the `books` columns, the database has to be rebuilt. That means `docker compose down -v` and then Step 5, which deletes the user's own added books, so ask first.
-- **Put the original 10,014 books back:** `PY -m scripts.seed --reset`. Ask first.
+- **After `git pull`** (the backend owner says an endpoint changed): run `PY -m pip install -r requirements.txt` and `PY -m scripts.seed` again, then restart the API. The seed only adds what's missing. The API creates missing tables but doesn't change existing ones. If an update changes the columns of an existing table, the database has to be rebuilt: `docker compose down -v` and then Step 5. That deletes everything the user added, so ask first.
+- **Put the original books and sample data back:** `PY -m scripts.seed --reset`. It deletes all books, members and loans first, so ask first.
 
 ---
 
 ## API reference
 
-All requests and responses are JSON. The live docs at `/docs` show the same information and let you try each endpoint.
+All requests and responses are JSON. Dates look like `"2026-11-30"`. The live docs at `/docs`, and `/openapi.json`, describe the same endpoints and let you try each one.
 
 | Method | Path | What it does | Success |
 | --- | --- | --- | --- |
 | `GET` | `/health` | Checks that the API can reach the database | `200` |
+| **Books** | | | |
 | `GET` | `/books` | Lists books, with search, filters, sorting and paging | `200`, a page |
 | `GET` | `/books/{id}` | Gets one book | `200`, a book |
 | `GET` | `/books/isbn/{isbn}` | Finds books by ISBN-10 or ISBN-13. Hyphens are fine, and an ISBN-10 also finds a book stored with only its ISBN-13. | `200`, a list of books |
 | `POST` | `/books` | Adds a book. `title` and `authors` are required. | `201`, the new book |
 | `PATCH` | `/books/{id}` | Changes only the fields you send. Send `null` to clear an optional field. | `200`, the updated book |
-| `DELETE` | `/books/{id}` | Deletes a book | `204`, no body |
+| `DELETE` | `/books/{id}` | Deletes a book and its returned loans. Refused (`409`) while the book is on loan. | `204`, no body |
+| **Members** | | | |
+| `GET` | `/members` | Lists members, with search, sorting and paging | `200`, a page |
+| `GET` | `/members/{id}` | Gets one member | `200`, a member |
+| `POST` | `/members` | Adds a member. `name` and `email` are required. | `201`, the new member |
+| `PATCH` | `/members/{id}` | Changes only the fields you send | `200`, the updated member |
+| `DELETE` | `/members/{id}` | Deletes a member and their returned loans. Refused (`409`) while they have books out. | `204`, no body |
+| **Loans** | | | |
+| `GET` | `/loans` | Lists loans, newest first, filtered by status, member or book | `200`, a page |
+| `GET` | `/loans/{id}` | Gets one loan | `200`, a loan |
+| `POST` | `/loans` | Lends a book to a member. Refused (`409`) if the book is already on loan. | `201`, the new loan |
+| `PATCH` | `/loans/{id}` | Changes the due date, e.g. to renew. Only for loans not yet returned. | `200`, the updated loan |
+| `POST` | `/loans/{id}/return` | Marks the loan as returned. The body is optional. | `200`, the updated loan |
+| `DELETE` | `/loans/{id}` | Deletes a loan entered by mistake. To finish a loan, return it instead. | `204`, no body |
+
+Every list (`GET /books`, `/members`, `/loans`) returns a page:
+
+```json
+{ "total": 10014, "limit": 20, "offset": 0, "items": [ /* books, members or loans */ ] }
+```
+
+`total` counts everything that matches the filters, not just this page. Every list takes `limit` (1 to 100, default 20) and `offset` (how many to skip).
 
 ### A book
 
@@ -192,20 +219,15 @@ All requests and responses are JSON. The live docs at `/docs` show the same info
   "average_rating": 4.34,
   "ratings_count": 4780653,
   "image_url": "https://images.gr-assets.com/books/1447303603m/2767052.jpg",
+  "on_loan": false,
   "created_at": "2026-11-20T00:20:11.512345Z",
   "updated_at": "2026-11-20T00:20:11.512345Z"
 }
 ```
 
-Every field except `id`, `title`, `authors`, `ratings_count`, `created_at` and `updated_at` can be `null`. `authors` is one string, with several authors separated by commas. `original_publication_year` can be negative for very old works.
+Every field except `id`, `title`, `authors`, `ratings_count`, `on_loan`, `created_at` and `updated_at` can be `null`. `authors` is one string, with several authors separated by commas. `original_publication_year` can be negative for very old works. `on_loan` is worked out by the API and can't be sent; it changes when the book is lent or returned.
 
-### A page from `GET /books`
-
-```json
-{ "total": 10014, "limit": 20, "offset": 0, "items": [ /* books */ ] }
-```
-
-`total` counts every book that matches the filters, not just this page. All query parameters are optional:
+`GET /books` filters, all optional:
 
 | Parameter | Example | What it does |
 | --- | --- | --- |
@@ -214,17 +236,84 @@ Every field except `id`, `title`, `authors`, `ratings_count`, `created_at` and `
 | `language` | `eng` | Exact language code |
 | `min_rating` | `4.2` | Lowest average rating, from 0 to 5 |
 | `year_from`, `year_to` | `1990`, `1999` | Range of original publication years |
+| `available` | `true` | `true`: only books on the shelf. `false`: only books on loan. |
 | `sort` | `rating` | `id`, `title`, `rating`, `ratings_count` or `year`. Default `id`. |
 | `descending` | `true` | Sorts from highest to lowest |
-| `limit` | `20` | Books per page, from 1 to 100. Default 20. |
-| `offset` | `40` | How many books to skip |
 
-Example: `GET /books?author=rowling&sort=rating&descending=true&limit=5`
+Example: `GET /books?author=rowling&available=true&sort=rating&descending=true&limit=5`
+
+### A member
+
+```json
+{
+  "id": 1,
+  "name": "Sample Member 1",
+  "email": "sample1@example.com",
+  "joined_on": "2026-04-27",
+  "open_loans": 2,
+  "created_at": "2026-11-30T15:02:41.118204Z",
+  "updated_at": "2026-11-30T15:02:41.118204Z"
+}
+```
+
+When adding a member, send `name` and `email`. `joined_on` is optional and defaults to today. Emails are stored in lower case and must be unique: a second member with the same email gets `409`. `open_loans` is how many books the member has out right now; the API works it out.
+
+`GET /members` filters, all optional:
+
+| Parameter | Example | What it does |
+| --- | --- | --- |
+| `q` | `sample` | Searches the name and email, ignoring case |
+| `has_open_loans` | `true` | `true`: only members with books out. `false`: only members with none. |
+| `sort` | `name` | `id`, `name` or `joined_on`. Default `id`. |
+| `descending` | `true` | Sorts from highest to lowest |
+
+### A loan
+
+```json
+{
+  "id": 3,
+  "book_id": 3,
+  "member_id": 1,
+  "book": { "id": 3, "title": "Twilight (Twilight, #1)", "authors": "Stephenie Meyer", "image_url": "https://..." },
+  "member": { "id": 1, "name": "Sample Member 1", "email": "sample1@example.com" },
+  "loaned_on": "2026-10-31",
+  "due_on": "2026-11-14",
+  "returned_on": null,
+  "overdue": true,
+  "created_at": "2026-11-30T15:02:41.118204Z",
+  "updated_at": "2026-11-30T15:02:41.118204Z"
+}
+```
+
+Each loan includes a short summary of its book and member, so a loans screen doesn't need extra requests. `overdue` is `true` when the loan isn't returned and `due_on` has passed.
+
+- **Lend a book:** `POST /loans` with `{"book_id": 3, "member_id": 1}`. `loaned_on` defaults to today, and `due_on` to 14 days later. Both can be sent, but `loaned_on` can't be in the future and `due_on` can't be before it.
+- **Renew:** `PATCH /loans/{id}` with `{"due_on": "2026-12-20"}`.
+- **Return:** `POST /loans/{id}/return` with no body, or with `{"returned_on": "2026-11-29"}` to set an earlier date. It can't be in the future or before `loaned_on`.
+
+`GET /loans` filters, all optional:
+
+| Parameter | Example | What it does |
+| --- | --- | --- |
+| `status` | `overdue` | `all` (default), `open` (not returned), `overdue` (not returned and past due) or `returned` |
+| `member_id` | `1` | Only this member's loans. Use it for a member's page. |
+| `book_id` | `3` | Only this book's loans. Use it for a book's history. |
+
+Example: `GET /loans?member_id=1&status=open`
+
+### Library rules
+
+- A book can only be on one loan at a time. Lending a book that's out gets `409`, with the current loan's id and due date in the message.
+- A loan that's already returned can't be returned again or renewed (`409`).
+- A book on loan, or a member with books out, can't be deleted (`409`). Once everything is returned, deleting them also deletes their returned loans.
 
 ### Errors
 
-- `404` means the book doesn't exist: `{"detail": "Book 99999 not found"}`.
-- `422` means the request was invalid. `detail` is either a string, or a list of problems like `[{"loc": ["body", "isbn"], "msg": "Value error, not a valid ISBN-10", ...}]`. To show the user a message, use `msg` from each item, or `detail` itself when it's a string.
+Every error has a `detail`:
+
+- `404`: the book, member or loan doesn't exist, e.g. `{"detail": "Member 99 not found"}`.
+- `409`: the request breaks a library rule, e.g. `{"detail": "Book 3 is already on loan (loan 3, due 2026-11-14)"}`. Show `detail` to the user as it is.
+- `422`: the request was invalid. `detail` is either a string, or a list of problems like `[{"loc": ["body", "isbn"], "msg": "Value error, not a valid ISBN-10", ...}]`. To show the user a message, use `msg` from each item, or `detail` itself when it's a string.
 
 ### ISBN checks
 
@@ -243,7 +332,7 @@ When a book is added or changed, the API applies my week 4 ISBN rules:
 PY -m pytest
 ```
 
-All 21 tests should pass. They use a throwaway SQLite file, so they don't need Docker and never touch the books in PostgreSQL.
+All 39 tests should pass. They use a throwaway SQLite file, so they don't need Docker and never touch the data in PostgreSQL.
 
 To run them against PostgreSQL instead, create an empty test database once:
 
@@ -257,12 +346,13 @@ Then set `TEST_DATABASE_URL=postgresql+pg8000://books:books@localhost:5432/books
 
 | Path | What it is |
 | --- | --- |
-| `app/main.py` | The API endpoints and CORS settings |
-| `app/models.py` | The `books` table |
+| `app/main.py` | Starts the API, with the health check and CORS settings |
+| `app/routers/books.py`, `members.py`, `loans.py` | The endpoints for each part, and the library rules |
+| `app/models.py` | The `books`, `members` and `loans` tables |
 | `app/schemas.py` | What the API accepts and returns, and the ISBN checks on input |
 | `app/isbn.py` | ISBN-10 and ISBN-13 checks, following Rules 2 to 5 of my week 4 `rules.md` |
 | `app/config.py`, `app/database.py` | Settings (read from `.env`) and the database connection |
-| `scripts/seed.py` | Loads `data/books.csv` into the database |
+| `scripts/seed.py` | Loads `data/books.csv` and the sample members and loans into the database |
 | `data/books.csv` | The 10,014 books from week 4's `books.db`. ISBNs week 4 rejected are left empty. |
 | `tests/` | Pytest tests for the API |
 | `docker-compose.yml` | Runs PostgreSQL 17 in Docker |

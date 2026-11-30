@@ -1,8 +1,8 @@
 """Request and response bodies."""
 
-from datetime import datetime
+from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app import isbn as isbn_rules
 
@@ -78,15 +78,117 @@ class BookRead(BaseModel):
     average_rating: float | None
     ratings_count: int
     image_url: str | None
+    on_loan: bool = Field(description="True while the book is lent out and not yet returned")
     created_at: datetime
     updated_at: datetime
 
 
-class BookPage(BaseModel):
-    total: int
+class _Page(BaseModel):
+    total: int = Field(description="How many items match, across all pages")
     limit: int
     offset: int
+
+
+class BookPage(_Page):
     items: list[BookRead]
+
+
+# ---------- Members ----------
+
+
+class _EmailField(BaseModel):
+    @field_validator("email", check_fields=False)
+    @classmethod
+    def lower_case(cls, v: str | None) -> str | None:
+        return v.lower() if v else v
+
+
+class MemberCreate(_EmailField):
+    name: str = Field(min_length=1, max_length=200, examples=["Sample Member 9"])
+    email: EmailStr = Field(examples=["sample9@example.com"])
+    joined_on: date | None = Field(default=None, description="Defaults to today")
+
+
+class MemberUpdate(_EmailField):
+    """Every field is optional. Only the fields sent are changed."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    email: EmailStr | None = None
+    joined_on: date | None = None
+
+
+class MemberRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    email: str
+    joined_on: date
+    open_loans: int = Field(description="How many books the member has out right now")
+    created_at: datetime
+    updated_at: datetime
+
+
+class MemberPage(_Page):
+    items: list[MemberRead]
+
+
+# ---------- Loans ----------
+
+
+class BookSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    authors: str
+    image_url: str | None
+
+
+class MemberSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    email: str
+
+
+class LoanCreate(BaseModel):
+    book_id: int
+    member_id: int
+    loaned_on: date | None = Field(default=None, description="Defaults to today")
+    due_on: date | None = Field(default=None, description="Defaults to 14 days after loaned_on")
+
+
+class LoanUpdate(BaseModel):
+    due_on: date = Field(description="New due date, e.g. to renew a loan")
+
+
+class LoanReturn(BaseModel):
+    returned_on: date | None = Field(default=None, description="Defaults to today")
+
+
+class LoanRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    book_id: int
+    member_id: int
+    book: BookSummary
+    member: MemberSummary
+    loaned_on: date
+    due_on: date
+    returned_on: date | None
+    overdue: bool = Field(
+        validation_alias="is_overdue",
+        description="True if not returned and the due date has passed",
+    )
+    created_at: datetime
+    updated_at: datetime
+
+
+class LoanPage(_Page):
+    items: list[LoanRead]
 
 
 def check_isbns_agree(isbn10: str | None, isbn13: str | None) -> None:
