@@ -64,6 +64,32 @@ class BookUpdate(_ISBNFields):
     image_url: str | None = None
 
 
+class TagRef(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    slug: str = Field(examples=["fantasy"])
+    name: str = Field(examples=["Fantasy"])
+
+
+class SeriesRef(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str = Field(examples=["Harry Potter"])
+
+
+class RatingsBreakdown(BaseModel):
+    """How many Goodreads readers gave 1 to 5 stars."""
+
+    stars_1: int
+    stars_2: int
+    stars_3: int
+    stars_4: int
+    stars_5: int
+    total: int = Field(description="Goodreads counts these over every edition, so this can be more than ratings_count")
+    one_star_share: float | None = Field(description="stars_1 / total, from 0 to 1. High means divisive.")
+
+
 class BookRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -79,8 +105,19 @@ class BookRead(BaseModel):
     ratings_count: int
     image_url: str | None
     on_loan: bool = Field(description="True while the book is lent out and not yet returned")
+    series: SeriesRef | None = Field(description="Read from the title, e.g. (Harry Potter, #1)")
+    series_position: str | None = Field(description='Place in the series as written: "1", "0.5", or "1-3" for a box set')
+    genres: list[TagRef] = Field(description="Strongest first")
+    themes: list[TagRef] = Field(description="Strongest first")
+    ratings_breakdown: RatingsBreakdown | None
     created_at: datetime
     updated_at: datetime
+
+
+class SimilarBook(BookRead):
+    score: float = Field(description="Higher is more similar")
+    shared: list[TagRef] = Field(description="Genres and themes this book shares with the one you asked about")
+    same_author: bool
 
 
 class _Page(BaseModel):
@@ -91,6 +128,39 @@ class _Page(BaseModel):
 
 class BookPage(_Page):
     items: list[BookRead]
+
+
+# ---------- Genres, themes and series ----------
+
+
+class TagRead(TagRef):
+    kind: str = Field(description='"genre" or "theme"', examples=["genre"])
+    book_count: int
+
+
+class SeriesRead(SeriesRef):
+    book_count: int
+
+
+class SeriesPage(_Page):
+    items: list[SeriesRead]
+
+
+class SeriesBook(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    authors: str
+    original_publication_year: int | None
+    average_rating: float | None
+    image_url: str | None
+    series_position: str | None
+    on_loan: bool
+
+
+class SeriesDetail(SeriesRead):
+    books: list[SeriesBook] = Field(description='In reading order. Box sets ("#1-7") come last.')
 
 
 # ---------- Members ----------

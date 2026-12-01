@@ -1,4 +1,4 @@
-"""Database tables: books, members and loans."""
+"""Database tables: books, series, genres and themes, members and loans."""
 
 from datetime import date, datetime
 
@@ -33,6 +33,37 @@ class _Timestamps:
     )
 
 
+class Series(Base):
+    __tablename__ = "series"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    # Lower case with single spaces, so "Wheel of Time" and "Wheel of time" are one series.
+    key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+
+
+class Tag(Base):
+    """A genre (Fantasy, Mystery) or a theme (Magic, War)."""
+
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(60), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False, index=True)  # "genre" or "theme"
+
+
+class BookTag(Base):
+    __tablename__ = "book_tags"
+
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), primary_key=True)
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True, index=True)
+    # How many Goodreads readers gave the book this genre or theme.
+    weight: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    tag: Mapped[Tag] = relationship(lazy="joined", innerjoin=True)
+
+
 class Book(_Timestamps, Base):
     __tablename__ = "books"
 
@@ -48,6 +79,43 @@ class Book(_Timestamps, Base):
     average_rating: Mapped[float | None] = mapped_column(Float)
     ratings_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     image_url: Mapped[str | None] = mapped_column(Text)
+    # How many Goodreads readers gave 1 to 5 stars. Goodreads counts these over
+    # every edition, so they can add up to more than ratings_count.
+    ratings_1: Mapped[int | None] = mapped_column(Integer)
+    ratings_2: Mapped[int | None] = mapped_column(Integer)
+    ratings_3: Mapped[int | None] = mapped_column(Integer)
+    ratings_4: Mapped[int | None] = mapped_column(Integer)
+    ratings_5: Mapped[int | None] = mapped_column(Integer)
+    # Read from the title, e.g. "(Harry Potter, #1)". See app/series.py.
+    series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id", ondelete="SET NULL"), index=True)
+    series_position: Mapped[str | None] = mapped_column(String(20))  # as written: "1", "0.5", "1-3"
+    series_order: Mapped[float | None] = mapped_column(Float)  # for sorting
+
+    series: Mapped[Series | None] = relationship(lazy="joined")
+    # Strongest first. Loaded with every book in one extra query per page.
+    book_tags: Mapped[list[BookTag]] = relationship(
+        lazy="selectin", order_by=BookTag.weight.desc(), cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    @property
+    def genres(self) -> list[Tag]:
+        return [bt.tag for bt in self.book_tags if bt.tag.kind == "genre"]
+
+    @property
+    def themes(self) -> list[Tag]:
+        return [bt.tag for bt in self.book_tags if bt.tag.kind == "theme"]
+
+    @property
+    def ratings_breakdown(self) -> dict | None:
+        stars = [self.ratings_1, self.ratings_2, self.ratings_3, self.ratings_4, self.ratings_5]
+        if any(s is None for s in stars):
+            return None
+        total = sum(stars)
+        return {
+            **{f"stars_{n}": s for n, s in enumerate(stars, 1)},
+            "total": total,
+            "one_star_share": round(stars[0] / total, 4) if total else None,
+        }
 
 
 class Member(_Timestamps, Base):
@@ -98,6 +166,9 @@ Book.on_loan = column_property(
     # Always search the whole loans table, even inside a query that already selects loans.
     .correlate_except(Loan)
 )
+# True for box sets, whose position is a range like "1-7". Series lists put them last.
+BOX_SET = func.coalesce(Book.series_position.contains("-"), False)
+
 Member.open_loans = column_property(
     select(func.count(Loan.id))
     .where(Loan.member_id == Member.id, Loan.returned_on.is_(None))

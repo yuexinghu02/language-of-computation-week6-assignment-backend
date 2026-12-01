@@ -4,6 +4,8 @@ This is my Module 6 assignment for MSAI-5523: the backend for our team's small l
 
 It's a REST API for **books**, **members** and **loans**, written in Python with FastAPI. The books are the 10,014 I cleaned in weeks 3 and 4. The data lives in PostgreSQL, which runs in Docker through `docker-compose.yml`.
 
+Since version 2.1, books also have **series** (read from titles like "(Harry Potter, #1)"), **genres and themes** (from Goodreads reader tags), a **1 to 5 star breakdown**, and **similar books**. See [What's new in 2.1](#whats-new-in-21).
+
 The assignment came with no member data, so the database starts with 8 **clearly fake sample members**, "Sample Member 1" to "Sample Member 8" with `@example.com` email addresses. It also has 11 sample loans: some returned, some out and some overdue. They're there so the frontend has something to show, and they can be changed or deleted like any other data.
 
 **Frontend teammates:** open this folder in Claude Code and ask it to "run the backend on localhost by following README.md". The next section is written for Claude, but you can follow it yourself too.
@@ -117,9 +119,18 @@ Then run the check again.
 PY -m scripts.seed
 ```
 
-This creates the `books`, `members` and `loans` tables. It prints `Loaded 10014 books.` and `Added 8 sample members and 11 sample loans.`
+This creates the tables and prints:
 
-It only adds what's missing, so it's safe to run again. If it prints `Books are already loaded.` or `no sample members or loans were added`, that data is already there and you can carry on. To load the books without the sample members and loans, add `--no-samples`.
+```
+Loaded 10014 books.
+Found 1685 series covering 4438 books.
+Loaded 54 genres and themes, with 34433 links to books.
+Added 8 sample members and 11 sample loans.
+```
+
+It takes up to a few minutes on PostgreSQL. It only adds what's missing, so it's safe to run again. If it prints `Books are already loaded.`, `Series are already loaded.`, `Genres and themes are already loaded.` or `no sample members or loans were added`, that data is already there and you can carry on. To load the books without the sample members and loans, add `--no-samples`.
+
+A database set up before version 2.1 gets the new columns, star counts, series, genres and themes added, and prints `Added star counts to 10014 books.`. Its members and loans are left alone.
 
 If it fails with `Connection refused`, PostgreSQL isn't running (go back to Step 3), or `.env` has a different `POSTGRES_PORT` from the one the container was started with. In that case, run `docker compose up -d --wait` again.
 
@@ -163,10 +174,21 @@ Two less common cases:
 - **Stop the API:** stop the background process. If you lost track of it, find the process listening on port 8000: `lsof -nP -iTCP:8000 -sTCP:LISTEN` on a Mac, or `Get-NetTCPConnection -LocalPort 8000 -State Listen` in PowerShell. Then stop it.
 - **Stop PostgreSQL:** `docker compose stop`. The data is kept.
 - **Start everything again later:** make sure Docker Desktop is running, then `docker compose up -d --wait`, then Step 6. You don't need to repeat Steps 4 and 5.
-- **After `git pull`** (the backend owner says an endpoint changed): run `PY -m pip install -r requirements.txt` and `PY -m scripts.seed` again, then restart the API. The seed only adds what's missing. The API creates missing tables but doesn't change existing ones. If an update changes the columns of an existing table, the database has to be rebuilt: `docker compose down -v` and then Step 5. That deletes everything the user added, so ask first.
-- **Put the original books and sample data back:** `PY -m scripts.seed --reset`. It deletes all books, members and loans first, so ask first.
+- **After `git pull`** (the backend owner says an endpoint changed): make sure PostgreSQL is running, run `PY -m pip install -r requirements.txt` and `PY -m scripts.seed` again, then restart the API. The seed and the API add any missing tables and columns, and the seed fills in any missing data. Neither deletes or changes data the user added.
+- **Put the original books and sample data back:** `PY -m scripts.seed --reset`. It deletes all books, series, genres, members and loans first, so ask first.
 
 ---
+
+## What's new in 2.1
+
+For frontend teammates. Everything here was **added**. No existing endpoint or field changed, so a frontend built for 2.0 keeps working. After `git pull`, follow "After `git pull`" above.
+
+| What | Where | Ideas for a screen |
+| --- | --- | --- |
+| Genres and themes | `GET /tags`, `GET /tags/{slug}`, `GET /books?tag=fantasy`, `genres` and `themes` on every book | Browse by genre, combine a genre and a theme (`?tag=fantasy&tag=dragons`) |
+| Series | `GET /series`, `GET /series/{id}`, `GET /books/{id}/next-in-series`, `series` and `series_position` on every book | A series page in reading order, "Next in the series" on a book |
+| Star breakdown | `ratings_breakdown` on every book, `GET /books?sort=divisive&descending=true` | A 1 to 5 star bar chart, a "love it or hate it" list |
+| Similar books | `GET /books/{id}/similar` | "If you liked this, try…" |
 
 ## API reference
 
@@ -182,6 +204,14 @@ All requests and responses are JSON. Dates look like `"2026-11-30"`. The live do
 | `POST` | `/books` | Adds a book. `title` and `authors` are required. | `201`, the new book |
 | `PATCH` | `/books/{id}` | Changes only the fields you send. Send `null` to clear an optional field. | `200`, the updated book |
 | `DELETE` | `/books/{id}` | Deletes a book and its returned loans. Refused (`409`) while the book is on loan. | `204`, no body |
+| `GET` | `/books/{id}/similar` | Books with the most genres and themes in common, plus a bonus for the same author. Takes `limit` (1 to 50, default 10). | `200`, a list of similar books |
+| `GET` | `/books/{id}/next-in-series` | The next book in the same series. `404` if the book isn't in a series or is the last one. | `200`, a book |
+| **Series** | | | |
+| `GET` | `/series` | Lists series, with search, sorting and paging | `200`, a page |
+| `GET` | `/series/{id}` | Gets a series with its books in reading order | `200`, a series |
+| **Genres and themes** | | | |
+| `GET` | `/tags` | Lists every genre and theme with how many books have it, most books first. Add `?kind=genre` or `?kind=theme` for one kind. | `200`, a list |
+| `GET` | `/tags/{slug}` | Gets one genre or theme, e.g. `/tags/fantasy` | `200`, a genre or theme |
 | **Members** | | | |
 | `GET` | `/members` | Lists members, with search, sorting and paging | `200`, a page |
 | `GET` | `/members/{id}` | Gets one member | `200`, a member |
@@ -196,7 +226,7 @@ All requests and responses are JSON. Dates look like `"2026-11-30"`. The live do
 | `POST` | `/loans/{id}/return` | Marks the loan as returned. The body is optional. | `200`, the updated loan |
 | `DELETE` | `/loans/{id}` | Deletes a loan entered by mistake. To finish a loan, return it instead. | `204`, no body |
 
-Every list (`GET /books`, `/members`, `/loans`) returns a page:
+Every list (`GET /books`, `/series`, `/members`, `/loans`) returns a page:
 
 ```json
 { "total": 10014, "limit": 20, "offset": 0, "items": [ /* books, members or loans */ ] }
@@ -220,12 +250,35 @@ Every list (`GET /books`, `/members`, `/loans`) returns a page:
   "ratings_count": 4780653,
   "image_url": "https://images.gr-assets.com/books/1447303603m/2767052.jpg",
   "on_loan": false,
+  "series": { "id": 1, "name": "The Hunger Games" },
+  "series_position": "1",
+  "genres": [
+    { "slug": "young-adult", "name": "Young adult" },
+    { "slug": "science-fiction", "name": "Science fiction" },
+    { "slug": "fantasy", "name": "Fantasy" }
+  ],
+  "themes": [
+    { "slug": "dystopia", "name": "Dystopia" },
+    { "slug": "survival", "name": "Survival" }
+  ],
+  "ratings_breakdown": {
+    "stars_1": 66715, "stars_2": 127936, "stars_3": 560092, "stars_4": 1481305, "stars_5": 2706317,
+    "total": 4942365, "one_star_share": 0.0135
+  },
   "created_at": "2026-11-20T00:20:11.512345Z",
   "updated_at": "2026-11-20T00:20:11.512345Z"
 }
 ```
 
-Every field except `id`, `title`, `authors`, `ratings_count`, `on_loan`, `created_at` and `updated_at` can be `null`. `authors` is one string, with several authors separated by commas. `original_publication_year` can be negative for very old works. `on_loan` is worked out by the API and can't be sent; it changes when the book is lent or returned.
+(Shortened: this book has 5 genres.)
+
+Every field except `id`, `title`, `authors`, `ratings_count`, `on_loan`, `genres`, `themes`, `created_at` and `updated_at` can be `null`. `authors` is one string, with several authors separated by commas. `original_publication_year` can be negative for very old works. `on_loan` is worked out by the API and can't be sent; it changes when the book is lent or returned.
+
+The new fields are worked out by the API and can't be sent:
+
+- **`series` and `series_position`** are read from the title, so changing the title changes them. `series_position` is text as written: `"1"`, `"1.5"` for a novella between books, or `"1-7"` for a box set. A book in two series ("(Discworld, #4; Death, #1)") uses the first. `null` when the title names no series.
+- **`genres` and `themes`** come from the tags Goodreads readers gave the book, strongest first, at most 5 of each. Books added through the API have none. 448 of the 10,014 books have none either, because readers didn't agree on any.
+- **`ratings_breakdown`** is how many readers gave 1 to 5 stars. Goodreads counted these over every edition, so `total` can be bigger than `ratings_count`. `one_star_share` is `stars_1 / total`; a high value means a divisive book. `null` for books added through the API.
 
 `GET /books` filters, all optional:
 
@@ -237,10 +290,56 @@ Every field except `id`, `title`, `authors`, `ratings_count`, `on_loan`, `create
 | `min_rating` | `4.2` | Lowest average rating, from 0 to 5 |
 | `year_from`, `year_to` | `1990`, `1999` | Range of original publication years |
 | `available` | `true` | `true`: only books on the shelf. `false`: only books on loan. |
-| `sort` | `rating` | `id`, `title`, `rating`, `ratings_count` or `year`. Default `id`. |
+| `tag` | `fantasy` | Only books with this genre or theme. Repeat it to need all of them: `?tag=fantasy&tag=dragons`. An unknown slug gets `422`. |
+| `series_id` | `12` | Only books in this series |
+| `min_ratings_count` | `50000` | Only books with at least this many ratings. Useful with `sort=divisive`, to skip books few people read. |
+| `sort` | `rating` | `id`, `title`, `rating`, `ratings_count`, `year`, `divisive` (share of 1-star ratings) or `series_order` (place in its series). Default `id`. |
 | `descending` | `true` | Sorts from highest to lowest |
 
-Example: `GET /books?author=rowling&available=true&sort=rating&descending=true&limit=5`
+Examples:
+
+- `GET /books?author=rowling&available=true&sort=rating&descending=true&limit=5`
+- Top fantasy with dragons: `GET /books?tag=fantasy&tag=dragons&sort=rating&descending=true`
+- Love it or hate it: `GET /books?min_ratings_count=50000&sort=divisive&descending=true`
+
+### A series
+
+`GET /series` returns a page of `{ "id": 2, "name": "Harry Potter", "book_count": 13 }`. Filters, all optional:
+
+| Parameter | Example | What it does |
+| --- | --- | --- |
+| `q` | `potter` | Searches the series name, ignoring case |
+| `min_books` | `5` | Only series with at least this many books. Default 1. |
+| `sort` | `book_count` | `id`, `name` or `book_count`. Default `id`. |
+| `descending` | `true` | Sorts from highest to lowest |
+
+`GET /series/{id}` adds the books in reading order:
+
+```json
+{
+  "id": 2, "name": "Harry Potter", "book_count": 13,
+  "books": [
+    { "id": 2, "title": "Harry Potter and the Sorcerer's Stone (Harry Potter, #1)", "authors": "J.K. Rowling, Mary GrandPré",
+      "original_publication_year": 1997, "average_rating": 4.44, "image_url": "https://...", "series_position": "1", "on_loan": true }
+  ]
+}
+```
+
+Box sets (positions like `"1-7"`) come after the single books, and `next-in-series` skips them. A series can list two editions of the same book with the same position.
+
+### A genre or theme
+
+`GET /tags` returns a list (not a page) of `{ "slug": "fantasy", "name": "Fantasy", "kind": "genre", "book_count": 2802 }`. There are 32 genres and 22 themes. Use the `slug` with `GET /books?tag=` and show the `name`.
+
+### Similar books
+
+`GET /books/{id}/similar` returns a list of books, each with three extra fields:
+
+- `score`: higher is more similar. It's the share of genres and themes the two books have in common (0 to 1), plus 0.3 when the first author is the same.
+- `shared`: the genres and themes they have in common, e.g. to show "Also fantasy and dragons".
+- `same_author`: `true` when the first author is the same.
+
+Other books in the same series are left out, since they would always come first. Use `GET /series/{id}` or `next-in-series` for those. A book with no genres, themes or other books by its author gets an empty list.
 
 ### A member
 
@@ -311,7 +410,7 @@ Example: `GET /loans?member_id=1&status=open`
 
 Every error has a `detail`:
 
-- `404`: the book, member or loan doesn't exist, e.g. `{"detail": "Member 99 not found"}`.
+- `404`: the book, series, genre, member or loan doesn't exist, e.g. `{"detail": "Member 99 not found"}`.
 - `409`: the request breaks a library rule, e.g. `{"detail": "Book 3 is already on loan (loan 3, due 2026-11-14)"}`. Show `detail` to the user as it is.
 - `422`: the request was invalid. `detail` is either a string, or a list of problems like `[{"loc": ["body", "isbn"], "msg": "Value error, not a valid ISBN-10", ...}]`. To show the user a message, use `msg` from each item, or `detail` itself when it's a string.
 
@@ -332,7 +431,7 @@ When a book is added or changed, the API applies my week 4 ISBN rules:
 PY -m pytest
 ```
 
-All 39 tests should pass. They use a throwaway SQLite file, so they don't need Docker and never touch the data in PostgreSQL.
+All 65 tests should pass, in under a minute. They use a throwaway SQLite file, so they don't need Docker and never touch the data in PostgreSQL.
 
 To run them against PostgreSQL instead, create an empty test database once:
 
@@ -347,13 +446,17 @@ Then set `TEST_DATABASE_URL=postgresql+pg8000://books:books@localhost:5432/books
 | Path | What it is |
 | --- | --- |
 | `app/main.py` | Starts the API, with the health check and CORS settings |
-| `app/routers/books.py`, `members.py`, `loans.py` | The endpoints for each part, and the library rules |
-| `app/models.py` | The `books`, `members` and `loans` tables |
+| `app/routers/books.py`, `series.py`, `tags.py`, `members.py`, `loans.py` | The endpoints for each part, and the library rules |
+| `app/models.py` | The `books`, `series`, `tags`, `book_tags`, `members` and `loans` tables |
 | `app/schemas.py` | What the API accepts and returns, and the ISBN checks on input |
 | `app/isbn.py` | ISBN-10 and ISBN-13 checks, following Rules 2 to 5 of my week 4 `rules.md` |
+| `app/series.py` | Reads a book's series and place in it from its title |
+| `app/upgrade.py` | Adds missing tables and columns to a database made by an older version |
 | `app/config.py`, `app/database.py` | Settings (read from `.env`) and the database connection |
-| `scripts/seed.py` | Loads `data/books.csv` and the sample members and loans into the database |
-| `data/books.csv` | The 10,014 books from week 4's `books.db`. ISBNs week 4 rejected are left empty. |
+| `scripts/seed.py` | Loads the books, series, genres and themes, and the sample members and loans |
+| `scripts/build_tags.py` | Rebuilds the two tag files below from the Goodreads data. Only needed to change the genre and theme lists. |
+| `data/books.csv` | The 10,014 books from week 4's `books.db`, with their 1 to 5 star counts. ISBNs week 4 rejected are left empty. |
+| `data/tags.csv`, `data/book_tags.csv` | The 32 genres and 22 themes, and which books have them |
 | `tests/` | Pytest tests for the API |
 | `docker-compose.yml` | Runs PostgreSQL 17 in Docker |
 | `.env.example` | Database name, user, password, port and CORS setting |
@@ -362,3 +465,4 @@ Then set `TEST_DATABASE_URL=postgresql+pg8000://books:books@localhost:5432/books
 
 - The API uses the `pg8000` PostgreSQL driver. It's pure Python, so it installs on every Mac and Windows computer. The more common `psycopg` has no prebuilt version for Windows on ARM.
 - `docker-compose.yml` only runs the database. The API runs directly on the computer, so `--reload` picks up code changes straight away.
+- Genres and themes come from the reader tags in the public [goodbooks-10k](https://github.com/zygmuntz/goodbooks-10k) dataset, which covers the same 10,000 Goodreads books. Most reader tags are shelves like "to-read" or "owned", and many genres are spelled several ways ("sci-fi", "scifi", "sf"). `scripts/build_tags.py` keeps only the tags it lists, folds the spellings into one name, and gives a book a genre or theme only when at least 25 readers, and at least 1% as many as used its most popular tag, chose it.

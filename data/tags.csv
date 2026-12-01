@@ -1,0 +1,55 @@
+slug,name,kind
+fantasy,Fantasy,genre
+science-fiction,Science fiction,genre
+mystery,Mystery,genre
+thriller,Thriller,genre
+crime,Crime,genre
+horror,Horror,genre
+romance,Romance,genre
+historical-fiction,Historical fiction,genre
+classics,Classics,genre
+literary-fiction,Literary fiction,genre
+contemporary,Contemporary,genre
+young-adult,Young adult,genre
+childrens,Children's,genre
+middle-grade,Middle grade,genre
+adventure,Adventure,genre
+paranormal,Paranormal,genre
+humor,Humor,genre
+chick-lit,Chick lit,genre
+magical-realism,Magical realism,genre
+graphic-novels,Graphic novels,genre
+short-stories,Short stories,genre
+poetry,Poetry,genre
+nonfiction,Nonfiction,genre
+biography-and-memoir,Biography and memoir,genre
+history,History,genre
+science,Science,genre
+philosophy,Philosophy,genre
+psychology,Psychology,genre
+religion-and-spirituality,Religion and spirituality,genre
+self-help,Self-help,genre
+business,Business,genre
+politics,Politics,genre
+magic,Magic,theme
+dystopia,Dystopia,theme
+coming-of-age,Coming of age,theme
+war,War,theme
+vampires,Vampires,theme
+shapeshifters,Shapeshifters,theme
+dragons,Dragons,theme
+fae-and-fairies,Fae and fairies,theme
+angels-and-demons,Angels and demons,theme
+ghosts,Ghosts,theme
+myths-and-fairy-tales,Myths and fairy tales,theme
+time-travel,Time travel,theme
+space,Space,theme
+survival,Survival,theme
+friendship,Friendship,theme
+family,Family,theme
+love-triangle,Love triangle,theme
+school-and-college,School and college,theme
+death-and-grief,Death and grief,theme
+lgbtq,LGBTQ+,theme
+feminism,Feminism,theme
+gothic,Gothic,theme

@@ -7,22 +7,23 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.config import settings
-from app.database import Base, engine
-from app.routers import books, loans, members
+from app.database import engine
+from app.routers import books, loans, members, series, tags
 from app.routers.common import DB
+from app.upgrade import upgrade
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Creates any missing tables. Existing tables are left as they are.
-    Base.metadata.create_all(bind=engine)
+    # Creates any missing tables and columns. Existing data is left as it is.
+    upgrade(engine)
     yield
 
 
 app = FastAPI(
     title="Library API",
-    description="Week 6 assignment: books, members and loans, backed by PostgreSQL.",
-    version="2.0.0",
+    description="Week 6 assignment: books, series, genres and themes, members and loans, backed by PostgreSQL.",
+    version="2.1.0",
     lifespan=lifespan,
 )
 
@@ -35,6 +36,8 @@ app.add_middleware(
 )
 
 app.include_router(books.router)
+app.include_router(series.router)
+app.include_router(tags.router)
 app.include_router(members.router)
 app.include_router(loans.router)
 
