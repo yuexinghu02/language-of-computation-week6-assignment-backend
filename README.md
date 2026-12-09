@@ -113,6 +113,8 @@ To check it worked, run `PY -c "import fastapi, sqlalchemy, pg8000; print('ok')"
 
 Then run the check again.
 
+If it prints the same `An Application Control policy has blocked this file` error for any **other** file, such as `_pydantic_core`, there is no pure-Python version to switch to. Skip to "Running the API in Docker instead" below. Don't turn off Smart App Control for the user: once it is off, Windows can't turn it back on without a reset.
+
 ### Step 5: Load the books and sample data
 
 ```
@@ -176,6 +178,24 @@ Two less common cases:
 - **Start everything again later:** make sure Docker Desktop is running, then `docker compose up -d --wait`, then Step 6. You don't need to repeat Steps 4 and 5.
 - **After `git pull`** (the backend owner says an endpoint changed): make sure PostgreSQL is running, run `PY -m pip install -r requirements.txt` and `PY -m scripts.seed` again, then restart the API. The seed and the API add any missing tables and columns, and the seed fills in any missing data. Neither deletes or changes data the user added.
 - **Put the original books and sample data back:** `PY -m scripts.seed --reset`. It deletes all books, series, genres, members and loans first, so ask first.
+
+### Running the API in Docker instead
+
+Use this when the API can't run directly on the computer: most often on Windows, when Smart App Control blocks a Python package with `An Application Control policy has blocked this file` (Step 4), even if it worked before. It also skips installing Python altogether. The API then runs in Linux inside Docker, next to the database, and is still at `http://localhost:8000`, so frontends need no changes.
+
+Do Steps 1 to 3 as usual, then skip Steps 4 to 6 and run:
+
+```
+docker compose --profile api up -d --build --wait
+docker compose --profile api run --rm api python -m scripts.seed
+```
+
+The first command builds the API image (about 2 minutes the first time, as it downloads `python:3.14-slim` and the packages) and waits until `/health` answers. `docker compose --profile api ps` should show `week6-books-api` as `Up ... (healthy)`. The second loads the data, exactly like Step 5. Then carry on with Step 7.
+
+- If the API was already running on port 8000 directly on the computer, stop it first.
+- To use a different port, set `API_PORT=8001` in `.env` and tell the user the new URL.
+- `--reload` isn't used here. After changing the backend's code, or after `git pull`, run the first command again to rebuild, then the seed.
+- **Stop:** `docker compose --profile api stop`. **Start again later:** `docker compose --profile api up -d --wait`. Both containers also restart on their own when Docker Desktop starts.
 
 ---
 
@@ -458,11 +478,12 @@ Then set `TEST_DATABASE_URL=postgresql+pg8000://books:books@localhost:5432/books
 | `data/books.csv` | The 10,014 books from week 4's `books.db`, with their 1 to 5 star counts. ISBNs week 4 rejected are left empty. |
 | `data/tags.csv`, `data/book_tags.csv` | The 32 genres and 22 themes, and which books have them |
 | `tests/` | Pytest tests for the API |
-| `docker-compose.yml` | Runs PostgreSQL 17 in Docker |
+| `docker-compose.yml` | Runs PostgreSQL 17 in Docker, and optionally the API (`--profile api`) |
+| `Dockerfile`, `.dockerignore` | Builds the API's Docker image, for "Running the API in Docker instead" |
 | `.env.example` | Database name, user, password, port and CORS setting |
 
 ## Notes
 
 - The API uses the `pg8000` PostgreSQL driver. It's pure Python, so it installs on every Mac and Windows computer. The more common `psycopg` has no prebuilt version for Windows on ARM.
-- `docker-compose.yml` only runs the database. The API runs directly on the computer, so `--reload` picks up code changes straight away.
+- By default `docker-compose.yml` only runs the database. The API runs directly on the computer, so `--reload` picks up code changes straight away. The `api` profile runs the API in Docker too, for computers where that doesn't work.
 - Genres and themes come from the reader tags in the public [goodbooks-10k](https://github.com/zygmuntz/goodbooks-10k) dataset, which covers the same 10,000 Goodreads books. Most reader tags are shelves like "to-read" or "owned", and many genres are spelled several ways ("sci-fi", "scifi", "sf"). `scripts/build_tags.py` keeps only the tags it lists, folds the spellings into one name, and gives a book a genre or theme only when at least 25 readers, and at least 1% as many as used its most popular tag, chose it.
